@@ -1,0 +1,13 @@
+.env
+.venv/
+web/node_modules/
+web/dist/
+data/books/
+data/llm-archive/
+__pycache__/
+*.pyc
+
+# Runtime artifacts anywhere in the workspace
+**/data/books/
+**/data/llm-archive/
+**/.vite/

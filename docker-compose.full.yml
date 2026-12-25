@@ -1,0 +1,19 @@
+name: book-translation-studio
+services:
+  api:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD:-localdev-change-me}@postgres:5432/studio
+      DATA_DIR: /data
+      LLM_ARCHIVE_DIR: /archive
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env}
+    volumes: ["book_data:/data", "llm_archive:/archive"]
+    depends_on: { postgres: { condition: service_healthy } }
+    ports: ["8000:8000"]
+  web:
+    build: ./web
+    depends_on: [api]
+    ports: ["3000:80"]
+volumes:
+  book_data:
+  llm_archive:
