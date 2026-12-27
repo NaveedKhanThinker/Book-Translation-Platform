@@ -16,7 +16,7 @@ REPO = HERE.parent
 PILOT = REPO / "asikpasazade-benchmark" / "digitization-run-pilot"
 SOURCE_PDF = REPO / "Asikpasazade_Tevarih-i_Al-i_Osman_IA.pdf"
 sys.path.insert(0, str(HERE / "app"))
-from main import Batch, BenchmarkSnapshot, Finding, Ledger, Page, Project, Run, Session  # noqa: E402
+from main import Batch, BenchmarkSnapshot, Finding, Ledger, Page, Project, Run, Session, archive_page_image  # noqa: E402
 
 
 def read_json(path: Path):
@@ -54,13 +54,10 @@ def main():
             digitization_batch = f"batch-{(n - 1) // 10 + 1:04d}"
             payload = read_json(PILOT / "batches" / digitization_batch / "validated" / f"page_{n:05d}.json")
             image_source = PILOT / "inputs" / f"p{n:05d}.png"
-            image_dir = HERE / "data" / "books" / project_id / "pages"
-            image_dir.mkdir(parents=True, exist_ok=True)
-            image_target = image_dir / image_source.name
-            shutil.copy2(image_source, image_target)
+            image_path = archive_page_image(project_id, n, image_source)
             page = Page(id=page_id, project_id=project_id, pdf_page_number=n,
                         page_type=payload.get("page_type", "unknown"), page_quality=payload.get("page_quality", ""),
-                        image_path=str(image_target), content=payload)
+                        image_path=image_path, content=payload)
             db.add(page); pages[n] = page
 
         cost_by_name = {b["local_batch_id"]: b for b in cost.get("batches", [])}

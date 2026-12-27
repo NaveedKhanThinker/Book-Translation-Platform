@@ -240,6 +240,29 @@ DATA = Path(os.getenv("DATA_DIR", "/data")); DATA.mkdir(parents=True, exist_ok=T
 ARCHIVE = Path(os.getenv("LLM_ARCHIVE_DIR", "/archive")); ARCHIVE.mkdir(parents=True, exist_ok=True)
 ARCHIVE_STORE = ArtifactStore(ARCHIVE)
 LLM_LOGGER = setup_logger(DATA)
+
+
+def archive_page_image(project_id: str, page_number: int, source_path: str | Path) -> str:
+    """Persist a page scan in the shared block archive and return its stable key."""
+    source = Path(source_path)
+    if not source.is_file():
+        return ""
+    rel_path = f"books/{project_id}/pages/p{page_number:05d}{source.suffix.lower() or '.png'}"
+    ARCHIVE_STORE.save_bytes(rel_path, source.read_bytes())
+    return f"archive://{rel_path}"
+
+
+def page_image_file(image_path: str) -> Path | None:
+    """Resolve local legacy paths and archive keys to a readable scan file."""
+    if image_path.startswith("archive://"):
+        rel_path = image_path.removeprefix("archive://").replace("\\", "/")
+        path = (ARCHIVE / rel_path).resolve()
+        if ARCHIVE.resolve() not in path.parents:
+            return None
+        return path
+    return Path(image_path)
+
+
 app = FastAPI(title="Book Translation Studio API", version="0.1.0")
 LOCAL_UI_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000", "http://127.0.0.1:8000"}
 app.add_middleware(CORSMiddleware, allow_origins=sorted(LOCAL_UI_ORIGINS), allow_methods=["*"], allow_headers=["*"])
@@ -815,7 +838,7 @@ def download_pilot_batch(project_id: str, batch_id: str):
                     if not existing:
                         db.add(Page(id=page_id, project_id=project_id, pdf_page_number=number,
                                     page_type=payload.get("page_type", "unknown"), page_quality=payload.get("page_quality", ""),
-                                    image_path=str(PILOT_WORKSPACE / "inputs" / f"p{number:05d}.png"), content=payload))
+                                    image_path=archive_page_image(project_id, number, PILOT_WORKSPACE / "inputs" / f"p{number:05d}.png"), content=payload))
         return pilot_workflow_state(project_id)
 
 
@@ -1174,7 +1197,9 @@ def page_image(project_id: str, page_id: str):
     with Session() as db:
         p=db.get(Page,page_id)
         if not p or p.project_id != project_id or not p.image_path: raise HTTPException(404,"Page image not found")
-        return FileResponse(p.image_path, media_type="image/png")
+        path = page_image_file(p.image_path)
+        if not path or not path.is_file(): raise HTTPException(404,"Page image not found")
+        return FileResponse(path, media_type="image/png")
 
 
 @app.put("/api/settings/credentials")
