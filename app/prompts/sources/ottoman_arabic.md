@@ -1,0 +1,1 @@
+Read the Arabic script as Ottoman Turkish. Use Turkish grammar and historical context to resolve unwritten vowels and ambiguous و, ی and ك. Recognize پ, چ and ژ. Use surviving root letters to identify Arabic and Persian loans.

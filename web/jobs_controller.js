@@ -4,6 +4,8 @@ import {readPicker,wirePickers} from './model_picker.js';
 export function createJobsController({state,app,api,json,setNav,closeScan,money,esc,toast,openBatchPage}){
   const projectPath=()=>`/projects/${state.project.id}`;
   let runSort='workflow';
+  let layerPlans=[];
+  let editingLanguage=null;
 
   function updatePlanPreview(){
     const pagesInput=document.querySelector('#pilot-pages-per-request');
@@ -28,11 +30,13 @@ export function createJobsController({state,app,api,json,setNav,closeScan,money,
       api(`${projectPath()}/translations`).catch(()=>({layer_plans:[],translations:[]})),
     ]);
     state.catalog=catalog;state.findings=findings;
+    layerPlans=trans.layer_plans||[];
     state.pilotWorkflow=workflow;
     state.pilotCostPerPage=state.pages.length?Number(cost.by_category?.translation||0)/state.pages.length:0;
     app.innerHTML=renderJobs({project:state.project,runs:state.runs,pages:state.pages,findings:state.findings,catalog:state.catalog,cost,workflow,layers:trans.layers||[],layerPlans:trans.layer_plans||[],translations:trans.translations||[],runSort,money,esc});
     wirePickers(app,state.catalog);
     document.querySelector('#tr-language')?.addEventListener('change',e=>{const c=document.querySelector('#tr-custom');if(c)c.hidden=e.target.value!=='custom'});
+    document.querySelector('#tr-style')?.addEventListener('change',e=>{document.querySelector('#tr-prompt-field').hidden=e.target.value!=='custom'});
     document.querySelector('[data-picker="translate-layer"] [data-role="model"]')?.addEventListener('change',updateSecondaryCostHint);
     updateSecondaryCostHint();
     document.querySelector('#grid-filter')?.addEventListener('change',event=>{
@@ -136,7 +140,7 @@ export function createJobsController({state,app,api,json,setNav,closeScan,money,
     const detail=lp?` using <b>${esc(mInfo?.label||lp.model)}</b> (${esc(lp.effort)} effort)${esc(price)}`:'';
     const ok=await confirmModal({
       title:`Translate PDF ${start}–${end} to ${label}?`,
-      body:`Submits a Batch API request for <b>PDF ${start}–${end}</b> into <b>${esc(label)}</b>${detail}. No scanned pages are read again, and secondary translations are not reviewed by AI.<br><br>Results are checked and imported automatically in the background.`,
+      body:`Submits a Batch API request for <b>PDF ${start}–${end}</b> into <b>${esc(label)}</b>${detail}. A completed retranslation replaces the displayed text for these pages. Each attempt adds its cost to the project total.<br><br>Results are checked and imported automatically in the background.`,
       confirmLabel:'Submit batch',
       badge:'Batch API · 50% rate',
     });
@@ -186,7 +190,29 @@ export function createJobsController({state,app,api,json,setNav,closeScan,money,
 
   function openAddLanguage(){
     const dlg=document.querySelector('#add-language-dialog');
-    if(dlg&&!dlg.open){updateSecondaryCostHint();dlg.showModal();}
+    if(dlg&&!dlg.open){editingLanguage=null;document.querySelector('#add-lang-title span').textContent='Add a new language';document.querySelector('[data-action="layer-add"]').textContent='Add language';const language=document.querySelector('#tr-language');language.disabled=false;language.selectedIndex=0;document.querySelector('#tr-custom').hidden=true;document.querySelector('#tr-source').value='modern_turkish';document.querySelector('#tr-style').value='balanced';document.querySelector('#tr-prompt').value='';document.querySelector('#tr-prompt-field').hidden=true;updateSecondaryCostHint();dlg.showModal();}
+  }
+
+  function editLanguage(language){
+    const plan=layerPlans.find(x=>x.language===language);
+    const dlg=document.querySelector('#add-language-dialog');
+    if(!plan||!dlg)return;
+    editingLanguage=language;
+    document.querySelector('#add-lang-title span').textContent=`Edit ${plan.label}`;
+    document.querySelector('[data-action="layer-add"]').textContent='Save settings';
+    const langSel=document.querySelector('#tr-language');
+    if(![...langSel.options].some(x=>x.value===language))langSel.add(new Option(plan.label,language));
+    langSel.value=language;langSel.disabled=true;
+    document.querySelector('#tr-custom').hidden=true;
+    document.querySelector('#tr-source').value=plan.source_layer;
+    document.querySelector('#tr-style').value=plan.translation_style||'balanced';
+    document.querySelector('#tr-prompt').value=plan.custom_prompt||'';
+    document.querySelector('#tr-prompt-field').hidden=plan.translation_style!=='custom';
+    const picker=document.querySelector('[data-picker="translate-layer"]');
+    picker.querySelector('[data-role="model"]').value=plan.model;
+    picker.querySelector('[data-role="model"]').dispatchEvent(new Event('change'));
+    picker.querySelector('[data-role="effort"]').value=plan.effort;
+    updateSecondaryCostHint();dlg.showModal();
   }
 
   function closeAddLanguage(){
@@ -196,14 +222,18 @@ export function createJobsController({state,app,api,json,setNav,closeScan,money,
 
   async function addLayer(){
     const langSel=document.querySelector('#tr-language');
-    let language=langSel.value,label=[...langSel.selectedOptions][0].textContent;
+    let language=langSel.value,label=editingLanguage?layerPlans.find(x=>x.language===editingLanguage).label:[...langSel.selectedOptions][0].textContent;
     if(language==='custom'){language=document.querySelector('#tr-code').value.trim().toLowerCase();label=document.querySelector('#tr-label').value.trim()}
     if(!/^[a-z]{2,8}$/.test(language)||!label)throw Error('Enter a language code (e.g. de) and name.');
     const source_layer=document.querySelector('#tr-source').value;
     const choice=readPicker(document.querySelector('[data-picker="translate-layer"]'));
-    await api(`${projectPath()}/translation-layers`,json('POST',{language,label,source_layer,...choice}));
+    const translation_style=document.querySelector('#tr-style').value;
+    const custom_prompt=document.querySelector('#tr-prompt').value.trim();
+    if(translation_style==='custom'&&!custom_prompt)throw Error('Enter custom translation instructions.');
+    const payload={language,label,source_layer,...choice,translation_style,custom_prompt};
+    await api(`${projectPath()}/translation-layers${editingLanguage?`/${encodeURIComponent(editingLanguage)}`:''}`,json(editingLanguage?'PUT':'POST',payload));
     closeAddLanguage();
-    toast(`Added ${label}. Click Translate on any batch in the grid to start.`);
+    toast(editingLanguage?`Saved translation settings for ${label}.`:`Added ${label}. Click Translate on any batch in the grid to start.`);
     await jobs();
     document.querySelector('#batch-grid').open=true;
   }
@@ -219,5 +249,5 @@ export function createJobsController({state,app,api,json,setNav,closeScan,money,
     document.querySelector('#batch-grid').open=true;
   }
 
-  return {jobs,planPilot,submitPilot,checkPilot,downloadPilot,reviewPilot,gridClick,rebuildPlan,openAddLanguage,closeAddLanguage,pickCheaperModel,addLayer,translateLayer,downloadLayer,checkAllTranslations};
+  return {jobs,planPilot,submitPilot,checkPilot,downloadPilot,reviewPilot,gridClick,rebuildPlan,openAddLanguage,editLanguage,closeAddLanguage,pickCheaperModel,addLayer,translateLayer,downloadLayer,checkAllTranslations};
 }

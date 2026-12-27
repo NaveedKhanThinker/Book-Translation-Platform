@@ -5,7 +5,7 @@ const MAX_PAGES_PER_VIEW=40;
 
 export function createPreviewController({state,app,api,setNav,closeScan,esc}){
   const projectPath=()=>`/projects/${state.project.id}`;
-  const view={layers:[],selected:null,start:1,end:10,furniture:false,size:'medium',texts:{}};
+  const view={layers:[],selected:null,start:1,end:10,furniture:false,size:'medium',texts:{},names:{}};
   const $=s=>document.querySelector(s);
 
   const layerById=id=>view.layers.find(l=>l.id===id);
@@ -13,14 +13,18 @@ export function createPreviewController({state,app,api,setNav,closeScan,esc}){
 
   async function loadTexts(language){
     if(view.texts[language])return;
-    view.texts[language]=await api(`${projectPath()}/translations/${language}/texts`);
+    const [texts,names]=await Promise.all([
+      api(`${projectPath()}/translations/${language}/texts`),
+      api(`${projectPath()}/translations/${language}/proper-names`),
+    ]);
+    view.texts[language]=texts;view.names[language]=names;
   }
 
   async function preview(){
     if(!state.project)return;
     setNav('preview');closeScan();
     const info=await api(`${projectPath()}/translations`).catch(()=>({layers:[]}));
-    view.layers=info.layers||[];view.texts={};
+    view.layers=info.layers||[];view.texts={};view.names={};
     const numbers=stored();
     if(!view.selected){view.selected=new Set(['modern_turkish'])}
     view.selected=new Set([...view.selected].filter(id=>layerById(id)));
@@ -77,7 +81,9 @@ export function createPreviewController({state,app,api,setNav,closeScan,esc}){
     const blocks=(page.content?.content_blocks||[]).filter(b=>view.furniture||!FURNITURE.has(b.type));
     const body=blocks.filter(b=>b.type!=='footnote'),notes=blocks.filter(b=>b.type==='footnote');
     const label=page.content?.printed_page_label;
-    return `<section class="book-page" id="pv-page-${page.pdf_page_number}"><div class="book-page-mark"><span>PDF page ${page.pdf_page_number}${label?` · printed ${esc(label)}`:''}</span></div>${body.map(b=>blockHtml(layers,page,b)).join('')}${notes.length?`<div class="book-footnotes">${notes.map(b=>blockHtml(layers,page,b)).join('')}</div>`:''}</section>`;
+    const nameNotes=layers.filter(l=>!l.builtin).map(l=>({layer:l,names:view.names[l.id]?.[page.id]||[]})).filter(x=>x.names.length);
+    const properNotes=nameNotes.length?`<div class="proper-name-notes"><strong>Proper names</strong>${nameNotes.map(({layer,names})=>`<div class="proper-name-group"><span>${esc(layer.label)}</span><ol>${names.map(n=>`<li><span lang="${esc(layer.id)}" ${layer.rtl?'dir="rtl"':''}>${esc(n.target)}</span> <small>(${esc(n.source)})</small></li>`).join('')}</ol></div>`).join('')}</div>`:'';
+    return `<section class="book-page" id="pv-page-${page.pdf_page_number}"><div class="book-page-mark"><span>PDF page ${page.pdf_page_number}${label?` · printed ${esc(label)}`:''}</span></div>${body.map(b=>blockHtml(layers,page,b)).join('')}${notes.length?`<div class="book-footnotes">${notes.map(b=>blockHtml(layers,page,b)).join('')}</div>`:''}${properNotes}</section>`;
   }
 
   async function renderBook(){
@@ -104,7 +110,7 @@ export function createPreviewController({state,app,api,setNav,closeScan,esc}){
 
   function download(){
     const layers=activeLayers().map(l=>l.label).join(' + ');
-    const css=`body{font-family:Georgia,serif;max-width:${activeLayers().length>1?'1100':'720'}px;margin:2rem auto;padding:0 1rem;line-height:1.7;color:#222}.book-page{margin:2rem 0;padding-bottom:1rem;border-bottom:1px solid #ddd}.book-page-mark{text-align:center;color:#888;font:12px sans-serif;margin-bottom:1rem}.book-block{display:grid;gap:1.5rem;grid-template-columns:repeat(var(--n),1fr)}.book-text.rtl{direction:rtl;font-family:'Noto Nastaliq Urdu','Noto Naskh Arabic',serif;line-height:2.2}.type-poem .book-text{white-space:pre-line;font-style:italic;text-align:center}.book-footnotes{font-size:.85em;color:#555;border-top:1px solid #ccc;margin-top:1rem;padding-top:.5rem}.book-missing{color:#aaa;font:italic 12px sans-serif}.book-columns-head{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:1.5rem;font:bold 12px sans-serif;color:#555}`;
+    const css=`body{font-family:Georgia,serif;max-width:${activeLayers().length>1?'1100':'720'}px;margin:2rem auto;padding:0 1rem;line-height:1.7;color:#222}.book-page{margin:2rem 0;padding-bottom:1rem;border-bottom:1px solid #ddd}.book-page-mark{text-align:center;color:#888;font:12px sans-serif;margin-bottom:1rem}.book-block{display:grid;gap:1.5rem;grid-template-columns:repeat(var(--n),1fr)}.book-text.rtl{direction:rtl;font-family:'Noto Nastaliq Urdu','Noto Naskh Arabic',serif;line-height:2.2}.type-poem .book-text{white-space:pre-line;font-style:italic;text-align:center}.book-footnotes,.proper-name-notes{font-size:.85em;color:#555;border-top:1px solid #ccc;margin-top:1rem;padding-top:.5rem}.proper-name-group{margin:.5rem 0}.proper-name-group ol{margin:.25rem 0}.book-missing{color:#aaa;font:italic 12px sans-serif}.book-columns-head{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:1.5rem;font:bold 12px sans-serif;color:#555}`;
     const n=activeLayers().length;
     const inner=$('#book-view').innerHTML.replace(/class="book-block /g,`style="--n:${n}" class="book-block `).replace(/class="book-columns-head /g,`style="--n:${n}" class="book-columns-head `);
     const html=`<!doctype html><html><head><meta charset="utf-8"><title>${esc(state.project.title)}</title><style>${css}</style></head><body><h1>${esc(state.project.title)}</h1><p>${esc(layers)} · PDF ${view.start}–${view.shownEnd||view.end}</p>${inner}</body></html>`;

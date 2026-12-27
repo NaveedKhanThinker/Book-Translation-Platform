@@ -1,0 +1,1 @@
+French ç sounds like /s/, ch usually /ʃ/, j and soft g /ʒ/, gn often /ɲ/, ou /u/ and u /y/. Account for nasal vowels and often silent final consonants. Check a name's established reading before sounding out its ending.

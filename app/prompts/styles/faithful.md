@@ -1,0 +1,1 @@
+Stay as close as possible to the source wording, order, repetition, and ambiguity. Favor literal phrasing when understandable; do not smooth over unusual constructions. Preserve every detail, including footnotes and editorial qualifications.

@@ -1,0 +1,1 @@
+In Arabic distinguish ه h, ح ḥ, خ kh, ع ʿayn, ء hamza, غ gh, ق q and ك k. Recognize ش sh, ث th, ذ dh and emphatic ص ض ط ظ. Resolve missing vowels from context and distinguish the article ال from the family designation آل.

@@ -79,6 +79,7 @@ Stop infrastructure with `docker compose down` (add `-v` only if you want to wip
 | **Preview** | Renders the stored page JSON as a continuous book (up to 40 pages per view) in any single layer or side-by-side comparison. Handles headings, poetry line breaks, footnotes, marginalia, RTL Nastaliq fonts, text size, page furniture toggle, and standalone **HTML export** (no AI). |
 | **Benchmarks** | Compares benchmark snapshots and includes a **Plan a benchmark** form with model + reasoning-effort pickers (up to a configurable max, default **5**, editable in **Settings → Benchmarks**) and judge effort controls. |
 | **Batches** | Full **batch manifest & grid** persisted in `batch_plans` (34 batches covering PDF 1–337 for the imported pilot), showing pages stored, translation status, AI review status, human review progress, open findings, cost, and next-step actions. Click **Pages ▾** to open color-coded page chips into a batch-scoped reader with `← Batches` and `Next needing decision`. Includes **Add a new language from existing translation** (modal asking for source layer, target language, AI model, reasoning effort, with a **cheaper-model suggestion** when an expensive model is chosen; secondary translations are **not** AI-reviewed). In-progress batches lock as disabled **`Translating…`** and auto-poll in the background; use **`Check N in progress`** in the header for an immediate check of all running batches. |
+| **Cost Explorer** | Portfolio spend from the cost ledger, with project and cost-type charts, a recorded-spend timeline, filters, and drilldowns by language, model, translation run, and batch. Prior retranslation attempts remain visible as separate cost entries. |
 | **Models** | Separate configuration screen for the curated **model registry** (Anthropic, OpenAI, Google). Displays **Batch API pricing (50% of standard)**, cost tier (`cheaper` / `expensive` / `unknown`) against a configurable batch output threshold (default `$5.00/1M`), default reasoning effort, and independent **Primary** / **Secondary** enable toggles. Includes **Refresh via LLM now** (calls an available API key for a single combined JSON registry; **only adds/updates, never removes** existing models). |
 | **Settings** | Encrypted BYOK provider credentials (`anthropic`, `google`, `openai`) and configurable benchmark max-configuration limit. |
 
@@ -99,6 +100,16 @@ UI: `http://localhost:3000` · API docs: `http://localhost:8000/docs`.
 - **Secondary-language translations** (`app/llm_gateway.py`) are fully decoupled from `asikpasazade-benchmark` — pure Python stdlib HTTPS, **no CLI**, **no provider SDKs**, state in PostgreSQL, full request/response/error archives on block storage (`LLM_ARCHIVE_DIR`), structured logs in `DATA_DIR/studio.log`, and automatic background polling.
 - **Primary digitization / pilot bridge** for the imported Âşıkpaşazâde book still uses the local Python Opus batch pipeline (`asikpasazade-benchmark`). Generalized PDF extraction and primary batch execution for arbitrary new books (via `llm_gateway.py`) are pending; `/launch` returns HTTP 501.
 - Authentication, Alembic migrations, S3/MinIO object-store adapter, and applying accepted corrections back into versioned text remain to implement. Run locally on a trusted machine.
+
+## Editing AI instructions
+
+The backend reads UTF-8 Markdown from [app/prompts](app/prompts) when preparing each new batch or model registry refresh. Local edits apply on the next request. Rebuild the API image for Docker deployments.
+
+- [translation.md](app/prompts/translation.md) introduces the task. Keep `{source_label}`, `{target_label}` and `{direction}` in this template. [request.md](app/prompts/request.md) uses the two language labels before the source data.
+- [styles](app/prompts/styles) contains the three presets. Custom instructions come from the language settings saved in PostgreSQL.
+- [spelling.md](app/prompts/spelling.md) introduces the selected [source](app/prompts/sources), [target](app/prompts/targets) and [language pair](app/prompts/pairs) guidance. Turkish and Ottoman Turkish share the Turkish pair examples.
+- [output-contract.md](app/prompts/output-contract.md) contains the fixed page, block and proper name requirements. Keep its JSON example consistent with the response parser.
+- [model-registry.md](app/prompts/model-registry.md) supplies the model catalog refresh instructions.
 
 ## Project structure
 

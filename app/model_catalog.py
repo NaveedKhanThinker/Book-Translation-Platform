@@ -14,6 +14,8 @@ from cryptography.fernet import Fernet
 from sqlalchemy import Boolean, DateTime, Float, String, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from prompt_files import read_prompt
+
 BATCH_DISCOUNT = 0.5
 # Threshold is applied to batch (50%) output USD per 1M tokens.
 # <= $5.00 batch output (i.e. <= $10.00 standard) -> "cheaper", else "expensive".
@@ -38,26 +40,6 @@ SEED_MODELS: list[dict[str, Any]] = [
     {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "provider": "google", "default_effort": "high", "input_cost_per_million": 1.50, "output_cost_per_million": 7.50},
     {"id": "gemini-helium", "label": "Gemini Helium", "provider": "google", "default_effort": "high", "input_cost_per_million": 1.50, "output_cost_per_million": 7.50},
 ]
-
-_REGISTRY_PROMPT = """Return ONLY valid JSON (no markdown fences, no commentary) representing a curated model registry for a scholarly book translation app using Anthropic, OpenAI, and Google Gemini.
-
-Include only the latest active text/multimodal models in each performance tier. Exclude legacy, embedding, audio, video, TTS, and image-generation models. All prices MUST be standard API pricing in USD per 1 million tokens (base context tier).
-
-Use this exact JSON schema:
-{
-  "updated_at": "YYYY-MM-DD",
-  "providers": [
-    {
-      "provider": "anthropic",
-      "models": [
-        {"model_name": "Claude Opus 5.6", "model_id": "claude-opus-5-6", "pricing": {"input": 4.00, "output": 20.00, "cached_input": 0.20}}
-      ]
-    },
-    {"provider": "openai", "models": []},
-    {"provider": "google", "models": []}
-  ]
-}"""
-
 
 def make_model_entry(Base):
     class ModelEntry(Base):
@@ -147,7 +129,7 @@ def _extract_json(text: str) -> dict[str, Any]:
 def _ask_openai(key: str) -> str:
     resp = _http_post_json(
         "https://api.openai.com/v1/chat/completions",
-        {"model": "gpt-6.2-sol", "messages": [{"role": "user", "content": _REGISTRY_PROMPT}], "temperature": 0},
+        {"model": "gpt-6.2-sol", "messages": [{"role": "user", "content": read_prompt("model-registry")}], "temperature": 0},
         {"Authorization": f"Bearer {key}"},
     )
     return resp["choices"][0]["message"]["content"]
@@ -156,7 +138,7 @@ def _ask_openai(key: str) -> str:
 def _ask_anthropic(key: str) -> str:
     resp = _http_post_json(
         "https://api.anthropic.com/v1/messages",
-        {"model": "claude-sonnet-5-6", "max_tokens": 2048, "messages": [{"role": "user", "content": _REGISTRY_PROMPT}]},
+        {"model": "claude-sonnet-5-6", "max_tokens": 2048, "messages": [{"role": "user", "content": read_prompt("model-registry")}]},
         {"x-api-key": key, "anthropic-version": "2023-06-01"},
     )
     return "\n".join(p.get("text", "") for p in resp.get("content", []) if p.get("type") == "text")
@@ -165,7 +147,7 @@ def _ask_anthropic(key: str) -> str:
 def _ask_google(key: str) -> str:
     resp = _http_post_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key={key}",
-        {"contents": [{"role": "user", "parts": [{"text": _REGISTRY_PROMPT}]}]},
+        {"contents": [{"role": "user", "parts": [{"text": read_prompt("model-registry")}]}]},
         {},
     )
     parts = resp["candidates"][0]["content"]["parts"]

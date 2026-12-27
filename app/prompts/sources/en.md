@@ -1,0 +1,1 @@
+English j usually sounds like /dʒ/, sh like /ʃ/ and ch often like /tʃ/. Distinguish th in thin and this. Check soft and hard c/g, silent letters and irregular place names. Recognize kh, gh and q in romanized names by origin.

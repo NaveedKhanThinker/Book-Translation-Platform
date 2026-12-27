@@ -4,6 +4,7 @@ web/node_modules/
 web/dist/
 data/books/
 data/llm-archive/
+data/*.log
 __pycache__/
 *.pyc
 
