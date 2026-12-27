@@ -101,6 +101,16 @@ UI: `http://localhost:3000` · API docs: `http://localhost:8000/docs`.
 - **Primary digitization / pilot bridge** for the imported Âşıkpaşazâde book still uses the local Python Opus batch pipeline (`asikpasazade-benchmark`). Generalized PDF extraction and primary batch execution for arbitrary new books (via `llm_gateway.py`) are pending; `/launch` returns HTTP 501.
 - Authentication, Alembic migrations, S3/MinIO object-store adapter, and applying accepted corrections back into versioned text remain to implement. Run locally on a trusted machine.
 
+## Editing AI instructions
+
+The backend reads UTF-8 Markdown from [app/prompts](app/prompts) when preparing each new batch or model registry refresh. Local edits apply on the next request. Rebuild the API image for Docker deployments.
+
+- [translation.md](app/prompts/translation.md) introduces the task. Keep `{source_label}`, `{target_label}` and `{direction}` in this template. [request.md](app/prompts/request.md) uses the two language labels before the source data.
+- [styles](app/prompts/styles) contains the three presets. Custom instructions come from the language settings saved in PostgreSQL.
+- [spelling.md](app/prompts/spelling.md) introduces the selected [source](app/prompts/sources), [target](app/prompts/targets) and [language pair](app/prompts/pairs) guidance. Turkish and Ottoman Turkish share the Turkish pair examples.
+- [output-contract.md](app/prompts/output-contract.md) contains the fixed page, block and proper name requirements. Keep its JSON example consistent with the response parser.
+- [model-registry.md](app/prompts/model-registry.md) supplies the model catalog refresh instructions.
+
 ## Project structure
 
 - `app/main.py` — FastAPI API, SQLAlchemy models, batch plan, secondary-translation endpoints, and background poller.

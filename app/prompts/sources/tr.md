@@ -1,0 +1,1 @@
+Read Turkish c like j in judge, ç like ch in church, ş like sh, j like the s in vision, and y like y in yes. Distinguish ı (dotless) from i, ö from o and ü from u. Soft ğ often lengthens a vowel or marks a glide. Avoid a hard g. Modern h usually sounds like h. In borrowed words it can reflect ه, ح or خ. Identify the whole word before restoring its conventional spelling.

@@ -12,6 +12,22 @@ export function createCostExplorerController({app,api,setNav,closeScan,esc}){
     return [...values].map(([name,amount])=>({name,amount})).sort((a,b)=>b.amount-a.amount);
   };
   const bars=(items,total,clickable=false)=>items.length?items.map(item=>`<div class="cost-bar-row">${clickable?`<button type="button" class="cost-bar-label" data-cost-project="${esc(item.id)}">${esc(item.name)}</button>`:`<span class="cost-bar-label">${esc(item.name)}</span>`}<div class="cost-bar-track"><span style="width:${Math.max(0,Math.min(100,total?item.amount/total*100:0))}%;background:${item.color||'#3275b1'}"></span></div><strong>${money(item.amount)}</strong></div>`).join(''):'<p class="muted">No recorded cost in this view.</p>';
+  function pie(items,total){
+    const positive=items.filter(item=>item.amount>0);
+    if(!positive.length||total<=0)return '<p class="muted">No recorded cost in this view.</p>';
+    let angle=-Math.PI/2;
+    const point=a=>`${120+100*Math.cos(a)} ${120+100*Math.sin(a)}`;
+    const slices=positive.map(item=>{
+      const sweep=item.amount/total*Math.PI*2;
+      const path=sweep>=Math.PI*2-0.000001
+        ?`<circle cx="120" cy="120" r="100" fill="${item.color}"/>`
+        :`<path d="M 120 120 L ${point(angle)} A 100 100 0 ${sweep>Math.PI?1:0} 1 ${point(angle+sweep)} Z" fill="${item.color}"/>`;
+      angle+=sweep;
+      return `<g><title>${esc(item.name)}: ${money(item.amount)} (${(item.amount/total*100).toFixed(1)}%)</title>${path}</g>`;
+    }).join('');
+    const legend=positive.map(item=>`<li><i style="background:${item.color}"></i><span>${esc(item.name)}</span><strong>${(item.amount/total*100).toFixed(1)}%</strong><small>${money(item.amount)}</small></li>`).join('');
+    return `<figure class="cost-pie-figure"><svg class="cost-pie" viewBox="0 0 240 240" role="img" aria-label="Share of selected spend by cost type">${slices}</svg><figcaption><ul class="cost-pie-legend">${legend}</ul></figcaption></figure>`;
+  }
   function trend(rows){
     const daily=grouped(rows,r=>r.recorded_at.slice(0,10)).sort((a,b)=>a.name.localeCompare(b.name));
     if(!daily.length)return '<p class="muted">No recorded cost in this view.</p>';
@@ -35,7 +51,7 @@ export function createCostExplorerController({app,api,setNav,closeScan,esc}){
     app.innerHTML=`<div class="page-title"><div><h1>Cost Explorer</h1><p>Explore recorded spend across books, translations, and batches.</p></div></div>
     <div class="cost-filters card"><label>Project<select id="cost-project"><option value="all">All projects</option>${data.projects.map(p=>`<option value="${esc(p.id)}" ${project===p.id?'selected':''}>${esc(p.title)}</option>`).join('')}</select></label><label>Cost type<select id="cost-category"><option value="all">All types</option>${Object.entries(LABELS).map(([key,label])=>`<option value="${key}" ${category===key?'selected':''}>${label}</option>`).join('')}</select></label><label>Group by<select id="cost-group"><option value="project" ${groupBy==='project'?'selected':''}>Project</option><option value="category" ${groupBy==='category'?'selected':''}>Cost type</option><option value="language" ${groupBy==='language'?'selected':''}>Language</option><option value="model" ${groupBy==='model'?'selected':''}>Model</option><option value="translation" ${groupBy==='translation'?'selected':''}>Translation run</option><option value="batch" ${groupBy==='batch'?'selected':''}>Batch</option></select></label></div>
     <div class="cost-metrics"><article class="card"><span>System total</span><strong>${money(portfolio)}</strong></article><article class="card"><span>Selected spend</span><strong>${money(total)}</strong></article><article class="card"><span>Cost entries</span><strong>${rows.length}</strong></article><article class="card"><span>Projects in view</span><strong>${new Set(rows.map(r=>r.project_id)).size}</strong></article></div>
-    <div class="cost-chart-grid"><section class="card cost-panel"><h2>Cost by project</h2>${bars(projectBars,total,true)}</section><section class="card cost-panel"><h2>Cost by type</h2>${bars(categoryBars,total)}</section></div>
+    <div class="cost-chart-grid"><section class="card cost-panel"><h2>Cost by project</h2>${bars(projectBars,total,true)}</section><section class="card cost-panel"><h2>Cost by type</h2>${pie(categoryBars,total)}${bars(categoryBars,total)}</section></div>
     <section class="card cost-panel"><h2>Spend over time</h2>${trend(rows)}</section>
     <section class="card cost-panel"><h2>Breakdown by ${esc({project:'project',category:'cost type',language:'language',model:'model',translation:'translation run',batch:'batch'}[groupBy])}</h2><div class="cost-group-list">${bars(groups,total)}</div></section>
     <section class="card cost-panel"><h2>Batch and translation detail</h2><p class="muted">Every ledger entry is shown, including earlier retranslation attempts.</p><div class="table-wrap"><table class="data-table cost-table"><thead><tr><th>Project</th><th>Type</th><th>Translation / batch</th><th>Model</th><th>Recorded</th><th>Tokens in / out</th><th>Cost</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.project_title)}</td><td>${esc(LABELS[r.category]||r.category)}</td><td>${esc(r.language||'—')}<small>${r.start_page!=null?`PDF ${r.start_page}–${r.end_page} · `:''}${esc(r.batch_id)}</small></td><td>${esc(r.model)}</td><td>${esc(r.recorded_at.slice(0,10))}</td><td>${Number(r.input_tokens||0).toLocaleString()} / ${Number(r.output_tokens||0).toLocaleString()}</td><td><strong>${money(r.amount_usd)}</strong></td></tr>`).join('')||'<tr><td colspan="7">No cost entries match these filters.</td></tr>'}</tbody></table></div></section>`;

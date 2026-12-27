@@ -1,0 +1,1 @@
+Use these reading and spelling cues only where applicable. Prefer established forms for the intended person, place or title. Keep spellings consistent. Never mechanically respell Latin names or add pronunciation guides to the text.

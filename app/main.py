@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, select, text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
+from prompt_files import read_prompt
+from language_guidance import INSTRUCTION_KEYS
 from model_catalog import (
     DEFAULT_COST_THRESHOLD_USD,
     _config_md_keys,
@@ -196,6 +198,7 @@ class TranslationPage(Base):
     language: Mapped[str] = mapped_column(String(10), index=True)
     page_id: Mapped[str] = mapped_column(String(80))
     texts: Mapped[dict] = mapped_column(JSON, default=dict)
+    proper_names: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class BenchmarkSnapshot(Base):
@@ -236,6 +239,7 @@ with engine.begin() as conn:
     conn.execute(text("ALTER TABLE IF EXISTS translations ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ"))
     conn.execute(text("ALTER TABLE IF EXISTS translation_layers ADD COLUMN IF NOT EXISTS translation_style VARCHAR(20) NOT NULL DEFAULT 'balanced'"))
     conn.execute(text("ALTER TABLE IF EXISTS translation_layers ADD COLUMN IF NOT EXISTS custom_prompt TEXT NOT NULL DEFAULT ''"))
+    conn.execute(text("ALTER TABLE IF EXISTS translation_pages ADD COLUMN IF NOT EXISTS proper_names JSON NOT NULL DEFAULT '[]'"))
 Base.metadata.create_all(engine)
 ModelEntry = make_model_entry(Base)
 Base.metadata.create_all(engine)
@@ -343,6 +347,12 @@ class ModelConfig(BaseModel):
 
 class AppSettingsIn(BaseModel):
     max_benchmark_configs: int = Field(ge=1, le=50)
+
+
+class LanguageInstructionUpdate(BaseModel):
+    key: str
+    enabled: bool
+    text: str = Field(max_length=20000)
 
 
 class RunIn(BaseModel):
@@ -565,6 +575,51 @@ def save_app_settings(data: AppSettingsIn):
         if row: row.value=str(data.max_benchmark_configs)
         else: db.add(AppSetting(key="max_benchmark_configs",value=str(data.max_benchmark_configs)))
     return get_app_settings()
+
+
+@app.get("/api/settings/language-instructions")
+def get_language_instructions():
+    with Session() as db:
+        row = db.get(AppSetting, "language_instructions")
+        settings = json.loads(row.value) if row and row.value else {}
+    enabled = set(settings.get("enabled", []))
+    overrides = settings.get("overrides", {})
+    return [{"key": key, "original": read_prompt(key), "text": overrides.get(key, read_prompt(key)),
+             "enabled": key in enabled} for key in INSTRUCTION_KEYS]
+
+
+@app.put("/api/settings/language-instructions")
+def save_language_instruction(data: LanguageInstructionUpdate):
+    if data.key not in INSTRUCTION_KEYS: raise HTTPException(404, "Language instruction not found")
+    with Session.begin() as db:
+        row = db.get(AppSetting, "language_instructions")
+        settings = json.loads(row.value) if row and row.value else {}
+        enabled = set(settings.get("enabled", []))
+        overrides = settings.get("overrides", {})
+        if data.enabled: enabled.add(data.key)
+        else: enabled.discard(data.key)
+        original = read_prompt(data.key)
+        if data.text.strip() == original:
+            overrides.pop(data.key, None)
+        else:
+            overrides[data.key] = data.text.strip()
+        value = json.dumps({"enabled": sorted(enabled), "overrides": overrides}, ensure_ascii=False)
+        if row: row.value = value
+        else: db.add(AppSetting(key="language_instructions", value=value))
+    return {"key": data.key, "enabled": data.enabled, "text": data.text.strip()}
+
+
+@app.post("/api/settings/language-instructions/{key}/reset")
+def reset_language_instruction(key: str):
+    if key not in INSTRUCTION_KEYS: raise HTTPException(404, "Language instruction not found")
+    with Session.begin() as db:
+        row = db.get(AppSetting, "language_instructions")
+        settings = json.loads(row.value) if row and row.value else {}
+        settings.setdefault("overrides", {}).pop(key, None)
+        value = json.dumps(settings, ensure_ascii=False)
+        if row: row.value = value
+        else: db.add(AppSetting(key="language_instructions", value=value))
+    return {"key": key, "text": read_prompt(key)}
 
 
 @app.post("/api/projects/{project_id}/launch")
@@ -988,7 +1043,7 @@ def source_texts(db, project_id: str, layer_id: str, pages: list) -> tuple[dict,
     return out, label
 
 
-def current_translation_texts(db, project_id: str, language: str) -> dict:
+def current_translation_pages(db, project_id: str, language: str) -> dict:
     """Use the newest completed run for each page; retain older text during a retry."""
     runs = db.scalars(select(Translation).where(
         Translation.project_id == project_id, Translation.language == language,
@@ -999,8 +1054,12 @@ def current_translation_texts(db, project_id: str, language: str) -> dict:
         for run in runs:
             if run.status != status: continue
             for page in db.scalars(select(TranslationPage).where(TranslationPage.translation_id == run.id)).all():
-                result.setdefault(page.page_id, page.texts)
+                result.setdefault(page.page_id, page)
     return result
+
+
+def current_translation_texts(db, project_id: str, language: str) -> dict:
+    return {page_id: page.texts for page_id, page in current_translation_pages(db, project_id, language).items()}
 
 
 _ENV_BY_PROVIDER = {"anthropic": "ANTHROPIC_API_KEY", "google": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
@@ -1038,6 +1097,7 @@ def _compile_translation_requests(db, project_id: str, layer: TranslationLayer, 
     slot = db.scalar(select(BatchPlan).where(BatchPlan.project_id == project_id, BatchPlan.start_page == t.start_page, BatchPlan.end_page == t.end_page))
     per_request = slot.pages_per_request if slot else 5
     requests = []
+    request_prompt = read_prompt("request").format(source_label=source_label, target_label=layer.label)
     for i in range(0, len(pages), per_request):
         chunk = pages[i:i + per_request]
         payload, expected = [], {}
@@ -1052,8 +1112,7 @@ def _compile_translation_requests(db, project_id: str, layer: TranslationLayer, 
             "expected_pages": [pg.pdf_page_number for pg in chunk],
             "expected_blocks": expected,
             "user_prompt": (
-                f"Translate only the supplied {source_label} into {layer.label}. Preserve all page numbers and block IDs exactly. "
-                "Return JSON with a pages array. Each page must include pdf_page_number and content_blocks containing block_id and translation.\n\nSOURCE JSON:\n"
+                request_prompt + "\n"
                 + json.dumps({"pages": payload}, ensure_ascii=False)
             ),
         })
@@ -1096,11 +1155,18 @@ def translate_batch(project_id: str, language: str, data: LayerTranslateIn):
             api_key = _resolve_api_key(provider, _ENV_BY_PROVIDER.get(provider, ""), db, Credential, md_keys)
             tid, archive_prefix = t.id, f"{project_id}/translations/{t.id}"
             model, effort, target_label = layer.model, layer.effort, layer.label
+            instruction_row = db.get(AppSetting, "language_instructions")
+            instruction_settings = json.loads(instruction_row.value) if instruction_row and instruction_row.value else {}
         try:
             outcome = submit_translation_batch(
                 store=ARCHIVE_STORE, logger=LLM_LOGGER, archive_prefix=archive_prefix,
                 provider=provider, model=model, effort=effort, api_key=api_key,
-                system_prompt=translation_system_prompt(source_label, target_label, layer.translation_style, layer.custom_prompt), requests=requests,
+                system_prompt=translation_system_prompt(
+                    source_label, target_label, layer.translation_style, layer.custom_prompt,
+                    source_layer=layer.source_layer, target_language=layer.language,
+                    language_instructions_enabled=instruction_settings.get("enabled", []),
+                    language_instruction_overrides=instruction_settings.get("overrides", {}),
+                ), requests=requests,
             )
         except Exception as exc:
             with Session.begin() as db:
@@ -1123,6 +1189,13 @@ def translate_batch(project_id: str, language: str, data: LayerTranslateIn):
 def translation_texts(project_id: str, language: str):
     with Session() as db:
         return current_translation_texts(db, project_id, language)
+
+
+@app.get("/api/projects/{project_id}/translations/{language}/proper-names")
+def translation_proper_names(project_id: str, language: str):
+    with Session() as db:
+        if not db.get(Project, project_id): raise HTTPException(404, "Project not found")
+        return {page_id: page.proper_names or [] for page_id, page in current_translation_pages(db, project_id, language).items()}
 
 
 @app.post("/api/projects/{project_id}/translations/check-all")
@@ -1205,8 +1278,10 @@ def download_translation_layer(project_id: str, translation_id: str):
                 row = db.scalar(select(TranslationPage).where(TranslationPage.translation_id == t.id, TranslationPage.page_id == page_id))
                 if row:
                     row.texts = blocks
+                    row.proper_names = outcome.get("proper_names", {}).get(page_id, [])
                 else:
-                    db.add(TranslationPage(translation_id=t.id, project_id=project_id, language=t.language, page_id=page_id, texts=blocks))
+                    db.add(TranslationPage(translation_id=t.id, project_id=project_id, language=t.language, page_id=page_id,
+                                           texts=blocks, proper_names=outcome.get("proper_names", {}).get(page_id, [])))
             db.flush()
             t.page_count = db.scalar(select(func.count()).select_from(TranslationPage).where(TranslationPage.translation_id == t.id)) or 0
             cost = float(outcome.get("cost_usd", 0.0))

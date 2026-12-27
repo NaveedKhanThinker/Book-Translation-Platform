@@ -1,0 +1,1 @@
+In Ottoman scholarly transcription distinguish ḫ (خ), ḥ (ح), h (ه), ġ (غ), ḳ (ق), ʿ (ع) and ʾ (ء) where that convention is used. Respect marked long vowels. Read Turkish c as /dʒ/, ç as /tʃ/ and ş as /ʃ/.

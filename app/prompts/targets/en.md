@@ -1,0 +1,1 @@
+Keep established spellings and original Latin diacritics in names. When romanizing, /dʒ/ can be j, /tʃ/ ch, /ʃ/ sh, /ʒ/ zh and /x/ kh. Use caliph for the office and Khalifa where established as a name.

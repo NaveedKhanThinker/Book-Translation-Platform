@@ -1,0 +1,1 @@
+In Urdu distinguish خ /x/ from aspirated کھ, غ from گھ, چ from چھ, and ہ from aspiration marker ھ. Recognize پ, ژ, گ, retroflex ٹ ڈ ڑ and nasal ں. Use context for و, ی, ے and unwritten vowels. Retain evidence of loanword roots.

@@ -1,0 +1,1 @@
+Use standard Turkish forms and dotted İ/i versus dotless I/ı. For phonetic renderings use c /dʒ/, ç /tʃ/, ş /ʃ/, j /ʒ/. Preserve ö, ü and ğ. Examples include Halife as a title at sentence start, Hasan and Hüseyin.
